@@ -118,31 +118,27 @@ def compute_weighted_path(
     terrain-aware costs derived from known roughness and confidence maps.
     """
     arr = np.asarray(cave_map, dtype=np.uint8)
-    roughness = np.asarray(roughness_map, dtype=np.float32)
-    confidence = np.asarray(confidence_map, dtype=np.float32)
-
-    def terrain_cost(x: int, y: int) -> float:
-        terrain_penalty = 1.0
-        cell_confidence = float(confidence[y, x])
-        if cell_confidence <= 0.0:
-            terrain_penalty += unknown_penalty
-        else:
-            terrain_penalty += roughness_weight * float(
-                max(0.0, roughness[y, x])
-            )
-            terrain_penalty += low_confidence_penalty * max(
-                0.0,
-                1.0 - cell_confidence,
-            )
-        return terrain_penalty
+    costs = terrain_cost_map(roughness_map, confidence_map,
+        roughness_weight=roughness_weight, unknown_penalty=unknown_penalty,
+        low_confidence_penalty=low_confidence_penalty)
 
     return _compute_astar_path(
         arr,
         start,
         goal,
         max_iters,
-        terrain_cost,
+        lambda x, y: float(costs[y, x]),
     )
+
+
+def terrain_cost_map(roughness, confidence, *, roughness_weight=4.0,
+                     unknown_penalty=2.5, low_confidence_penalty=1.5):
+    """Share the existing terrain objective between legacy and resumable A*."""
+    roughness = np.asarray(roughness, dtype=np.float32).astype(np.float64)
+    confidence = np.asarray(confidence, dtype=np.float32).astype(np.float64)
+    return np.where(confidence <= 0.0, 1.0 + unknown_penalty,
+        1.0 + roughness_weight * np.maximum(roughness, 0.0)
+        + low_confidence_penalty * np.maximum(1.0 - confidence, 0.0))
 
 
 def _unit_cell_cost(_x: int, _y: int) -> float:

@@ -205,3 +205,4 @@ class RoverNavigationDependencies:
     )
     rendezvous_arrived: Callable[[Position], bool] = lambda _position: True
     rendezvous_departed: Callable[[Position], bool] = lambda _position: True
+    compute_rover_path_result: Callable[[int, Position, Position], Any] | None = None

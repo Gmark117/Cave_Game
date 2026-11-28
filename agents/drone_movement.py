@@ -1088,13 +1088,16 @@ class DroneMovementController:
             ),
         )
         nodes = self._ordered_branch_nodes(
-            self._reachable_local_nodes(execution, successors)
+            self._reachable_local_nodes(execution, successors, replacing_current=True)
         )
         if nodes:
             replacement = replace(
                 nodes[0],
                 local_id=frame.node.local_id,
                 work_unit_id=frame.node.work_unit_id,
+                allow_standoff=frame.node.allow_standoff,
+                provisional=frame.node.provisional,
+                source_task_id=frame.node.source_task_id,
             )
             previous = frame.node
             frame.node = replacement
@@ -1123,6 +1126,23 @@ class DroneMovementController:
             )
             return True
 
+        if successors:
+            # A spacing filter, unavailable pose or unfinished route quote is
+            # not evidence that shared SLAM resolved the assigned frontier.
+            # Keep the existing authorization and its normal service/return
+            # bounds; do not convert planning uncertainty into completion.
+            self._trace(
+                "drone_component_target_revalidation_deferred",
+                directive_id=execution.directive.directive_id,
+                component_id=execution.root_component_id,
+                work_unit_id=frame.node.work_unit_id,
+                anchor=anchor,
+                successor_count=len(successors),
+                reason="no_eligible_local_replacement",
+                shared_slam_version=local_slam.version,
+            )
+            return False
+
         if frame.node.work_unit_id is not None:
             execution.work_unit_outcomes.append(WorkUnitOutcome(
                 work_unit_id=frame.node.work_unit_id,
@@ -1141,6 +1161,8 @@ class DroneMovementController:
             work_unit_id=frame.node.work_unit_id,
             anchor=anchor,
             shared_slam_version=local_slam.version,
+            reason="no_significant_local_successors",
+            successor_count=0,
         )
         self._pop_component_frame(execution)
         return True
@@ -2172,6 +2194,7 @@ class DroneMovementController:
         successors: Iterable[frozenset[Position]],
         *,
         provisional: bool = False,
+        replacing_current: bool = False,
     ) -> tuple[LocalComponentNode, ...]:
         slam = self.drone.slam_map.snapshot(point_limit=0)
         current = self.drone.snapshot().position
@@ -2181,7 +2204,7 @@ class DroneMovementController:
             return ()
         current_frame = dfs.current
         excluded_anchors = set(dfs.visited_anchors)
-        if current_frame is not None:
+        if current_frame is not None and not replacing_current:
             excluded_anchors.add(current_frame.node.anchor_position)
         excluded_anchors.update(
             node.anchor_position
@@ -2784,6 +2807,8 @@ class DroneMovementController:
 
         if execution.directive.kind == DirectiveKind.COMPONENT_BATCH:
             local_path = self._local_slam_path(current, target, allow_partial=True)
+            if not local_path and self._last_local_route_status == "budget_exhausted":
+                return
             result = PathResult(
                 local_path,
                 (PATH_COMPLETE if local_path and local_path[-1] == target else
@@ -3046,6 +3071,8 @@ class DroneMovementController:
         if not path:
             if execution.directive.kind == DirectiveKind.COMPONENT_BATCH:
                 path = self._local_slam_path(current, target, allow_partial=True)
+                if not path and self._last_local_route_status == "budget_exhausted":
+                    return False
                 status = (PATH_COMPLETE if path and path[-1] == target else
                           PATH_PARTIAL_LIMIT if path or self._last_local_route_status == "budget_exhausted"
                           else PATH_UNREACHABLE)

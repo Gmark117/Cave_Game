@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from functools import lru_cache
 import itertools
+import hashlib
 import math
 import threading
 import time
@@ -412,6 +413,7 @@ class FrontierTaskCoordinator:
         focused_frontier_batch_low_gain_maximum_confidence_gain: float = 1.0,
         focused_frontier_batch_maximum_planning_ms: float = 250.0,
         focused_frontier_batch_maximum_route_queries: int = 128,
+        trace=None,
     ) -> None:
         if drone_count <= 0:
             raise ValueError("exploration drone_count must be positive")
@@ -421,6 +423,9 @@ class FrontierTaskCoordinator:
         self.sensor_range = float(sensor_range)
         self.sensor_fov_deg = float(sensor_fov_deg)
         self.energy_policy = energy_policy or UnlimitedEnergyPolicy()
+        self._trace = trace or (lambda *_args, **_fields: None)
+        self._failed_batch_routes = {}
+        self._batch_launch_origins = {}
         self.focused_frontier_batch_mode = str(focused_frontier_batch_mode).casefold()
         if self.focused_frontier_batch_mode not in {"off", "observe", "active"}:
             raise ValueError("invalid focused frontier batch mode")
@@ -763,6 +768,8 @@ class FrontierTaskCoordinator:
                 )
             self._waiting.discard(normalized_id)
             self._active_directives[normalized_id] = directive
+            if directive.kind == DirectiveKind.COMPONENT_BATCH:
+                self._batch_launch_origins[directive.directive_id] = self.rover_position
             if directive.claim is not None:
                 task = self._tasks[directive.claim.task_id]
                 task.state = TaskState.ACTIVE
@@ -1073,6 +1080,25 @@ class FrontierTaskCoordinator:
         if active.spatial_lease is not None:
             self._leases_by_id.pop(active.spatial_lease.lease_id, None)
         self._accepted_report_ids.add(report.report_id)
+        origin = self._batch_launch_origins.pop(active.directive_id, self.rover_position)
+        failed_route = any(
+            item.suspension is not None
+            and item.suspension.reason in {
+                "route_planning_budget", "route_progress_limit", "route_unreachable",
+                "dfs_reposition_unreachable", "service_time_limit",
+            }
+            and not item.work_unit_outcomes
+            for member, item in member_reports
+            if (member.task.task_id, "stale") not in statuses
+        )
+        if failed_route:
+            key = self._batch_work_identity(tuple(member.task for member in active.batch_members))
+            self._failed_batch_routes[key] = (origin, self._batch_route_evidence(rover_slam))
+            self._trace(
+                "rover_batch_route_failure_recorded", directive_id=active.directive_id,
+                task_ids=tuple(member.task.task_id for member in active.batch_members),
+                launch_position=origin, slam_version=rover_slam.version,
+            )
         self._last_batch_member_statuses = tuple(statuses)
         self._last_provisional_retired_ids = retired
         return True, reconcile
@@ -1909,6 +1935,14 @@ class FrontierTaskCoordinator:
     ) -> bool:
         task_ids = plan.task_ids
         tasks = tuple(self._tasks[task_id] for task_id in task_ids)
+        previous = self._failed_batch_routes.get(self._batch_work_identity(tasks))
+        if (previous is not None and previous[0] == self.rover_position
+                and previous[1] == self._batch_route_evidence(self._last_rover_slam)):
+            self._trace(
+                "rover_batch_reissue_blocked", drone_id=drone_id, task_ids=task_ids,
+                reason="unchanged_failed_route", launch_position=self.rover_position,
+            )
+            return False
         directive_id = self._allocate_directive_id()
         lease = replace(
             plan.lease_preview,
@@ -2802,3 +2836,17 @@ class FrontierTaskCoordinator:
             math.dist(previous, current)
             for previous, current in zip(points, points[1:])
         )
+
+    @staticmethod
+    def _batch_work_identity(tasks):
+        return tuple(sorted((task.task_id, task.component_id, task.component_revision,
+                             task.preferred_entry, task.work_unit_ids) for task in tasks))
+
+    def _batch_route_evidence(self, slam):
+        """Version churn alone cannot retry a physically reported route failure."""
+        if slam is None:
+            return None
+        free = ((slam.occupancy == FREE)
+                & (slam.confidence >= self.registry.confidence_threshold))
+        return (slam.origin, free.shape, self.registry.confidence_threshold,
+                hashlib.blake2b(free.tobytes(), digest_size=16).digest())

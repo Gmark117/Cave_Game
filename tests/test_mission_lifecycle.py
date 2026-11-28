@@ -20,7 +20,7 @@ from config.simulation_config import (
     MissionConfig,
     SimulationConfig,
 )
-from mapping.terrain_knowledge import TerrainKnowledge
+from mapping.terrain_knowledge import TerrainKnowledge, TerrainSnapshot
 from mapping.exploration_sectors import (
     ExplorationSectorCoordinator,
     SectorAssignment,
@@ -37,6 +37,7 @@ from mission.exploration_coordination import (
     ExplorationPhase,
 )
 from navigation.pathfinding import PathfindingService
+from navigation.astar_pathfinder import PathResult
 from navigation.highway import HighwayBuildResult, build_highway_graph
 from rendering.mission_renderer import MissionRenderer
 
@@ -1037,8 +1038,8 @@ class MissionLifecycleTests(unittest.TestCase):
         mission.pathfinding.compute_path = Mock(
             return_value=[(0, 0), (1, 1)],
         )
-        mission.pathfinding.compute_weighted_path = Mock(
-            return_value=[(0, 0), (0, 1)],
+        mission.pathfinding.compute_weighted_path_result = Mock(
+            return_value=PathResult(((0, 0), (0, 1)), "complete", 2, 0.0),
         )
         rover_terrain = TerrainKnowledge(mission.map_matrix)
         mission.rovers = [SimpleNamespace(
@@ -1060,7 +1061,7 @@ class MissionLifecycleTests(unittest.TestCase):
             (1, 1),
         )
         weighted_args = (
-            mission.pathfinding.compute_weighted_path.call_args.args
+            mission.pathfinding.compute_weighted_path_result.call_args.args
         )
         np.testing.assert_array_equal(
             weighted_args[0], rover_terrain.roughness,
@@ -1070,7 +1071,7 @@ class MissionLifecycleTests(unittest.TestCase):
         )
         self.assertEqual(weighted_args[2:], ((0, 0), (0, 1)))
         traversability = (
-            mission.pathfinding.compute_weighted_path.call_args.kwargs[
+            mission.pathfinding.compute_weighted_path_result.call_args.kwargs[
                 "traversability_map"
             ]
         )
@@ -1092,13 +1093,13 @@ class MissionLifecycleTests(unittest.TestCase):
             terrain_knowledge=rover_terrain,
         )
         mission.rovers = [rover]
-        mission.pathfinding.compute_weighted_path = Mock()
+        mission.pathfinding.compute_weighted_path_result = Mock()
 
         self.assertEqual(
             mission.compute_rover_path(0, (2, 4), (5, 4)),
             [],
         )
-        mission.pathfinding.compute_weighted_path.assert_not_called()
+        mission.pathfinding.compute_weighted_path_result.assert_not_called()
 
     def test_rover_staging_excludes_diagonal_corner_connection(self) -> None:
         mission = MissionControl(FakeGame())
@@ -1181,7 +1182,8 @@ class MissionLifecycleTests(unittest.TestCase):
             ),
             terrain_knowledge=rover_terrain,
         )]
-        mission.pathfinding.compute_weighted_path = Mock(return_value=[])
+        mission.pathfinding.compute_weighted_path_result = Mock(
+            return_value=PathResult((), "unreachable", 4, 1.0))
         mission.runtime_trace = Mock()
 
         self.assertEqual(mission.compute_rover_path(0, (2, 2), (5, 5)), [])
@@ -1189,7 +1191,7 @@ class MissionLifecycleTests(unittest.TestCase):
         self.assertEqual(mission.compute_rover_path(0, (2, 2), (5, 5)), [])
 
         self.assertEqual(
-            mission.pathfinding.compute_weighted_path.call_count,
+            mission.pathfinding.compute_weighted_path_result.call_count,
             2,
         )
         event_names = tuple(
@@ -1628,6 +1630,49 @@ class MissionLifecycleTests(unittest.TestCase):
         self.assertTrue(mission.exploration_complete)
         self.assertTrue(mission.is_paused)
         mission.control_center.pause_timer.assert_called_once_with()
+
+    def test_rover_route_budget_and_resource_deferral_never_enter_negative_cache(self):
+        mission = MissionControl(FakeGame())
+        mission.rovers = [SimpleNamespace(
+            slam_map=SimpleNamespace(snapshot=Mock(return_value=SlamSnapshot(
+                np.full((8, 8), FREE, np.int8), np.ones((8, 8), np.float32), version=1))),
+            terrain_knowledge=TerrainKnowledge(mission.map_matrix))]
+        mission.pathfinding.compute_weighted_path_result = Mock(side_effect=[
+            PathResult((), "partial_limit", 1, 2),
+            PathResult((), "resource_unavailable", 1, 2),
+            PathResult(((2, 2), (3, 3), (4, 4)), "complete", 3, 0)])
+        mission.runtime_trace = Mock()
+        self.assertEqual(mission.compute_rover_path(0, (2, 2), (4, 4)), [])
+        self.assertEqual(mission.compute_rover_path(0, (2, 2), (4, 4)), [])
+        self.assertEqual(mission.compute_rover_path(0, (2, 2), (4, 4)), [(2, 2), (3, 3), (4, 4)])
+        self.assertFalse(mission._rover_failed_route_cache)
+        calls = mission.runtime_trace.record.call_args_list
+        self.assertEqual([c.kwargs["status"] for c in calls],
+                         ["partial_limit", "resource_unavailable", "complete"])
+        self.assertEqual([c.kwargs["iterations"] for c in calls], [1, 1, 3])
+
+    def test_rover_negative_cache_and_search_key_invalidate_on_terrain_or_body_change(self):
+        mission = MissionControl(FakeGame())
+        terrain = TerrainKnowledge(mission.map_matrix)
+        rover = SimpleNamespace(icon=pygame.Surface((2, 2)), terrain_knowledge=terrain,
+            slam_map=SimpleNamespace(snapshot=Mock(return_value=SlamSnapshot(
+                np.full((8, 8), FREE, np.int8), np.ones((8, 8), np.float32), version=1))))
+        mission.rovers = [rover]
+        plan = mission.pathfinding.compute_weighted_path_result = Mock(
+            return_value=PathResult((), "unreachable", 10, 1))
+        mission.compute_rover_path_result(0, (2, 2), (5, 5))
+        first_key = plan.call_args.kwargs["belief_key"]
+        mission.compute_rover_path_result(0, (2, 2), (5, 5))
+        self.assertEqual(plan.call_count, 1)
+        terrain.merge_from(TerrainSnapshot(np.full((8, 8), .6), np.ones((8, 8))))
+        mission.compute_rover_path_result(0, (2, 2), (5, 5))
+        terrain_key = plan.call_args.kwargs["belief_key"]
+        self.assertNotEqual(first_key, terrain_key)
+        rover.icon = pygame.Surface((4, 4))
+        mission.compute_rover_path_result(0, (2, 2), (5, 5))
+        self.assertNotEqual(terrain_key, plan.call_args.kwargs["belief_key"])
+        self.assertEqual(plan.call_count, 3)
+
 
 
 if __name__ == "__main__":

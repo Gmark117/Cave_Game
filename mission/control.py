@@ -53,7 +53,9 @@ from contracts import (
     TerrainSharingDependencies,
 )
 from navigation.pathfinding import PathfindingService
-from navigation.astar_pathfinder import PathResult
+from navigation.astar_pathfinder import (
+    PATH_INVALID_ENDPOINT, PATH_RESOURCE_UNAVAILABLE, PATH_UNREACHABLE, PathResult,
+)
 from navigation.highway import HighwayBuildResult, HighwayService
 from mission.presentation_adapter import PresentationAdapter
 from rendering.slam_renderer import SlamRenderer
@@ -159,7 +161,7 @@ class MissionControl(MissionControlLifecycleMixin):
                 int,
                 Tuple[int, int],
                 Tuple[int, int],
-                int,
+                tuple,
                 float,
             ]
         ] = set()
@@ -294,6 +296,9 @@ class MissionControl(MissionControlLifecycleMixin):
             ),
             focused_frontier_batch_maximum_route_queries=(
                 self.settings.focused_frontier_batch.maximum_route_queries
+            ),
+            trace=lambda event, **fields: self.runtime_trace.record(
+                event, sim_time=self.simulation_time(), **fields,
             ),
             highway_mode=self.settings.highway.mode,
             highway_macro_cell_size=self.settings.highway.macro_cell_size,
@@ -2361,12 +2366,18 @@ class MissionControl(MissionControlLifecycleMixin):
         start: Tuple[int, int],
         goal: Tuple[int, int],
     ) -> List[Tuple[int, int]]:
+        """Compatibility adapter exposing only complete local routes."""
+        result = self.compute_rover_path_result(rover_id, start, goal)
+        return list(result.path) if result.reached_goal else []
+
+    def compute_rover_path_result(self, rover_id, start, goal) -> PathResult:
         """Plan only through traversable cells received by this rover."""
         normalized_id = int(rover_id)
         if not 0 <= normalized_id < len(self.rovers):
-            return []
+            return PathResult((), PATH_RESOURCE_UNAVAILABLE, 0, math.inf)
         rover = self.rovers[normalized_id]
         slam = rover.slam_map.snapshot(point_limit=0)
+        terrain = rover.terrain_knowledge.snapshot()
         occupancy = np.asarray(slam.occupancy)
         confidence = np.asarray(slam.confidence)
         known_free = (
@@ -2384,11 +2395,13 @@ class MissionControl(MissionControlLifecycleMixin):
         normalized_start = (int(start[0]), int(start[1]))
         normalized_goal = (int(goal[0]), int(goal[1]))
         normalized_radius = round(body_radius, 3)
+        belief_key = (id(rover.slam_map), int(slam.version),
+                      id(rover.terrain_knowledge), int(terrain.version))
         failed_key = (
             normalized_id,
             normalized_start,
             normalized_goal,
-            int(slam.version),
+            belief_key,
             normalized_radius,
         )
         self._rover_failed_route_cache = {
@@ -2396,7 +2409,7 @@ class MissionControl(MissionControlLifecycleMixin):
             if key[0] != normalized_id
             or (
                 key[1] == normalized_start
-                and key[3] == int(slam.version)
+                and key[3] == belief_key
                 and key[4] == normalized_radius
             )
         }
@@ -2409,8 +2422,9 @@ class MissionControl(MissionControlLifecycleMixin):
                 goal=normalized_goal,
                 rover_slam_version=slam.version,
                 body_radius=body_radius,
+                status=PATH_UNREACHABLE,
             )
-            return []
+            return PathResult((), PATH_UNREACHABLE, 0, math.dist(start, goal))
         clearance = cv2.distanceTransform(
             np.pad(known_free.astype(np.uint8), 1),
             cv2.DIST_L2,
@@ -2428,32 +2442,36 @@ class MissionControl(MissionControlLifecycleMixin):
             and rover_safe[start_y, start_x]
             and rover_safe[goal_y, goal_x]
         ):
-            return []
-        traversability = np.ones(rover_safe.shape, dtype=np.uint8)
-        traversability[rover_safe] = 0
-        terrain = rover.terrain_knowledge.snapshot()
-        started_at = time.perf_counter()
-        path = self.pathfinding.compute_weighted_path(
-            terrain.roughness,
-            terrain.confidence,
-            start,
-            goal,
-            traversability_map=traversability,
-        )
+            result = PathResult((), PATH_INVALID_ENDPOINT, 0, math.dist(start, goal))
+            elapsed_ms = 0.0
+        else:
+            traversability = np.ones(rover_safe.shape, dtype=np.uint8)
+            traversability[rover_safe] = 0
+            started_at = time.perf_counter()
+            result = self.pathfinding.compute_weighted_path_result(
+                terrain.roughness, terrain.confidence, start, goal,
+                traversability_map=traversability, rover_id=normalized_id,
+                belief_key=(belief_key, normalized_radius),
+            )
+            elapsed_ms = (time.perf_counter() - started_at) * 1000.0
         self.runtime_trace.record(
             "rover_route_planned",
             sim_time=self.simulation_time(),
             rover_id=normalized_id,
             start=start,
             goal=goal,
-            path_length=len(path),
-            elapsed_ms=(time.perf_counter() - started_at) * 1000.0,
+            path_length=len(result.path),
+            status=result.status,
+            iterations=result.iterations,
+            elapsed_ms=elapsed_ms,
             rover_slam_version=slam.version,
+            terrain_version=terrain.version,
             local_slam_only=True,
             body_radius=body_radius,
-            goal_clearance=float(clearance[goal_y, goal_x]),
+            goal_clearance=(float(clearance[goal_y, goal_x])
+                            if 0 <= goal_x < width and 0 <= goal_y < height else None),
         )
-        if not path:
+        if result.status == PATH_UNREACHABLE:
             self._rover_failed_route_cache.add(failed_key)
             self.runtime_trace.record(
                 "rover_route_negative_cached",
@@ -2463,8 +2481,9 @@ class MissionControl(MissionControlLifecycleMixin):
                 goal=normalized_goal,
                 rover_slam_version=slam.version,
                 body_radius=body_radius,
+                status=result.status,
             )
-        return path
+        return result
 
 
     def rover_thread(self, rover_id: int) -> None:

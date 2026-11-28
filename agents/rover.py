@@ -12,6 +12,7 @@ from typing import Tuple, List, Optional, TYPE_CHECKING
 from agents.graph import Graph
 from mapping.slam_map import SlamMap
 from mapping.terrain_knowledge import TerrainKnowledge
+from navigation.astar_pathfinder import PATH_PARTIAL_LIMIT, PATH_RESOURCE_UNAVAILABLE
 from contracts import RoverNavigationDependencies
 from rendering.agent_renderer import RoverRenderer
 
@@ -69,6 +70,7 @@ class Rover:
                 lambda _position: True,
             ),
             rendezvous_departed=getattr(control, "rendezvous_departed", lambda _position: True),
+            compute_rover_path_result=getattr(control, "compute_rover_path_result", None),
         )
          
         self.id       = id # Unique identifier of the rover
@@ -93,6 +95,7 @@ class Rover:
         self.current_path: List[Tuple[int, int]] = []
         self._announced_path: List[Tuple[int, int]] = []
         self._departure_announced = False
+        self._planning_target = None
         self.target: Optional[Tuple[int, int]] = None
          
         self.border    = []
@@ -216,16 +219,31 @@ class Rover:
             return
 
         self.status = 'Updating'
-        target = self.navigation.rover_targets.acquire(
-            self.id,
-            self.pos,
-            sim_time=self.navigation.simulation_time(),
-        )
+        target = self._planning_target
+        if target is not None and not self.navigation.rover_targets.target_is_current(self.id):
+            self.navigation.rover_targets.release(self.id, completed=False)
+            self._planning_target = target = None
+        if target is None:
+            target = self.navigation.rover_targets.acquire(
+                self.id,
+                self.pos,
+                sim_time=self.navigation.simulation_time(),
+            )
         if target is None:
             self.status = 'Ready'
             return
 
-        path = self.navigation.compute_rover_path(self.id, self.pos, target)
+        plan = self.navigation.compute_rover_path_result
+        if callable(plan):
+            result = plan(self.id, self.pos, target)
+            if result.status in {PATH_PARTIAL_LIMIT, PATH_RESOURCE_UNAVAILABLE}:
+                self._planning_target = target
+                self.status = 'Planning'
+                return
+            path = list(result.path) if result.reached_goal else []
+        else:
+            path = self.navigation.compute_rover_path(self.id, self.pos, target)
+        self._planning_target = None
         if len(path) <= 1 and self.pos != target:
             self.navigation.rover_targets.reject_failed_route(
                 self.id,

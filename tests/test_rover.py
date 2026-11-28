@@ -11,6 +11,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
 from agents.rover import Rover
+from navigation.astar_pathfinder import PathResult
 from config.simulation_config import MissionConfig, SimulationConfig
 
 
@@ -180,6 +181,37 @@ class RoverTests(unittest.TestCase):
         self.assertEqual(snapshot.position, (0, 0))
         self.assertEqual(snapshot.target, (2, 0))
         self.assertEqual(snapshot.path_remaining, 2)
+
+    def test_deferred_planning_resumes_without_announcing_or_rejecting_target(self):
+        plan = Mock(side_effect=[PathResult((), "partial_limit", 1, 2),
+                                 PathResult((), "resource_unavailable", 1, 2),
+                                 PathResult(((0, 0), (1, 0), (2, 0)), "complete", 3, 0)])
+        announce = Mock()
+        self.rover.navigation = replace(self.rover.navigation,
+            compute_rover_path_result=plan, announce_rendezvous=announce)
+        for _ in range(2):
+            self.rover.move()
+            self.assertEqual((self.rover.pos, self.rover.status), ((0, 0), "Planning"))
+            announce.assert_not_called()
+            self.rover_targets.reject_failed_route.assert_not_called()
+            self.rover_targets.release.assert_not_called()
+        self.rover.move()
+        self.rover_targets.acquire.assert_called_once()
+        self.assertEqual(plan.call_count, 3)
+        announce.assert_called_once_with((2, 0))
+        self.assertEqual(self.rover.status, "Announcing")
+        self.assertEqual(self.rover.pos, (0, 0))
+
+    def test_deferred_target_is_released_when_no_longer_current(self):
+        plan = Mock(return_value=PathResult((), "partial_limit", 1, 2))
+        self.rover.navigation = replace(self.rover.navigation, compute_rover_path_result=plan)
+        self.rover.move()
+        self.rover_targets.target_is_current.return_value = False
+        self.rover_targets.acquire.return_value = None
+        self.rover.move()
+        self.rover_targets.release.assert_called_once_with(0, completed=False)
+        self.assertIsNone(self.rover._planning_target)
+        self.assertEqual(plan.call_count, 1)
 
 
 if __name__ == "__main__":

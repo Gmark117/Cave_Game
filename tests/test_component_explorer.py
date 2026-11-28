@@ -764,31 +764,76 @@ class ComponentMovementTests(unittest.TestCase):
         self.assertEqual(report.disposition, "budget_exhausted")
         self.assertEqual(report.suspension.reason, "route_planning_budget")
 
-    def test_batch_transit_uses_bounded_partial_route_without_completing_member(self):
+    def test_batch_transit_waits_for_retained_detour_beyond_old_retry_limit(self):
+        controller = self.drone.movement_controller
+        occupancy = np.full((64, 64), FREE, np.int8)
+        occupancy[:40, 28] = OCCUPIED
+        self.drone.slam_map.merge_from(SlamSnapshot(occupancy, np.ones((64, 64), np.float32)))
+        controller._local_slam_planner.MAXIMUM_EXPANSIONS = 32
+        execution = _CoordinationExecution(
+            directive=ExplorationDirective(directive_id=101, kind=DirectiveKind.COMPONENT_BATCH),
+            phase="transit", path_start_index=0,
+        )
+        def follow(path, **kwargs):
+            self.assertEqual(path[0], (16, 16))
+            self.assertEqual(path[-1], (40, 16))
+            self.assertGreaterEqual(max(y for x, y in path), 40)
+            self.drone.runtime_state.move_to(path[-1])
+            return True
+        with patch.object(controller, "_follow_path", side_effect=follow) as followed, \
+                patch.object(controller, "_compute_path") as global_route, \
+                patch.object(controller, "_prepare_execution_return") as suspend:
+            for passes in range(200):
+                if controller._advance_directive_transit(execution, (40, 16), source="component_task_transit"):
+                    break
+                self.assertEqual(self.drone.snapshot().position, (16, 16))
+                self.assertEqual(execution.route_attempts, 0)
+                self.assertEqual(execution.phase, "transit")
+            self.assertGreater(passes, 8)
+            self.assertEqual(self.drone.snapshot().position, (40, 16))
+            followed.assert_called_once()
+            suspend.assert_not_called()
+            global_route.assert_not_called()
+
+    def test_retained_batch_search_still_obeys_service_bound_and_reports_all_tokens(self):
         controller = self.drone.movement_controller
         occupancy = np.full((64, 64), FREE, np.int8)
         occupancy[:40, 28] = OCCUPIED
         self.drone.slam_map.merge_from(SlamSnapshot(occupancy, np.ones((64, 64), np.float32)))
         controller._local_slam_planner.MAXIMUM_EXPANSIONS = 4
+        members = (self._batch_member(0, (40, 16)), self._batch_member(1, (44, 16)))
+        lease = SpatialLease(4, 0, 102, 1, ((16, 38, 46),), (0, 1))
+        controller._install_exploration_directive(ExplorationDirective(
+            102, DirectiveKind.COMPONENT_BATCH, batch_members=members, spatial_lease=lease,
+            maximum_service_seconds=45, maximum_total_dfs_nodes=48))
+        execution = controller._coordination_execution
+        self.assertTrue(controller._local_slam_planner.searches)
+        self.control.now = execution.batch_started_at + 45
+        controller._advance_coordination_execution()
+        self.assertEqual(execution.phase, "returning")
+        self.assertIs(execution.directive.spatial_lease, lease)
+        self.assertEqual(len(execution.batch_completed_members), 2)
+        self.assertEqual({item.suspension.claim_token for item in execution.batch_completed_members}, {10, 11})
+        self.assertTrue(all(item.suspension.reason == "service_time_limit"
+                            for item in execution.batch_completed_members))
+
+    def test_batch_reposition_keeps_progressing_search_instead_of_early_fallback(self):
+        controller = self.drone.movement_controller
+        occupancy = np.full((64, 64), FREE, np.int8)
+        occupancy[:40, 28] = OCCUPIED
+        self.drone.slam_map.merge_from(SlamSnapshot(occupancy, np.ones((64, 64), np.float32)))
+        controller._local_slam_planner.MAXIMUM_EXPANSIONS = 32
         execution = _CoordinationExecution(
-            directive=ExplorationDirective(directive_id=101, kind=DirectiveKind.COMPONENT_BATCH),
-            phase="transit", path_start_index=0,
-        )
-        with patch.object(controller, "_component_route_invalidated_after_share", return_value=False):
-            self.assertFalse(controller._advance_directive_transit(
-                execution, (40, 16), source="component_task_transit",
-            ))
-        self.assertEqual(self.drone.snapshot().position, (19, 16))
-        self.assertEqual(execution.phase, "transit")
-        self.assertEqual(execution.route_attempts, 1)
-        self.assertTrue(math.isinf(controller._local_slam_distance((16, 16), (40, 16))))
-        execution.route_attempts = 7
-        with patch.object(controller, "_component_route_invalidated_after_share", return_value=False), \
+            ExplorationDirective(101, DirectiveKind.COMPONENT_BATCH), "repositioning", 0,
+            reposition_target=(40, 16), reposition_fallback_target=(16, 16))
+        with patch.object(controller, "_follow_path") as follow, \
                 patch.object(controller, "_prepare_execution_return") as suspend:
-            self.assertFalse(controller._advance_directive_transit(
-                execution, (40, 16), source="component_task_transit",
-            ))
-        suspend.assert_called_once_with(execution, reason="route_planning_budget")
+            for _ in range(9):
+                controller._advance_component_reposition(execution)
+        self.assertEqual(execution.phase, "repositioning")
+        self.assertEqual(execution.reposition_attempts, 0)
+        follow.assert_not_called()
+        suspend.assert_not_called()
 
     def test_incidental_scan_requires_exact_pose_and_newer_sequence_then_resumes_suffix(self):
         controller, execution = self._install_incidental_execution()
@@ -1964,6 +2009,51 @@ class ComponentMovementTests(unittest.TestCase):
             ),
             (41, 42),
         )
+
+    def test_shared_revalidation_can_replace_current_anchor_without_sibling_spacing(self):
+        occupancy = np.ones((64, 64), np.int8)
+        occupancy[8:26, 8:25] = FREE
+        occupancy[8:26, 25:40] = UNKNOWN
+        confidence = np.where(occupancy == UNKNOWN, 0, 1).astype(np.float32)
+        self.drone.slam_map.merge_from(SlamSnapshot(occupancy, confidence))
+        unit = ComponentWorkUnit(51, 9, 0, WorkUnitKind.FOCUSED_ANCHOR,
+            frozenset({(24, 16)}), (24, 16), (90,), 1.0, state=WorkUnitState.CLAIMED)
+        task = ExplorationTask(10, 9, 0, (51,), None, 0, (24, 16), 1.0, TaskState.CLAIMED)
+        self._deliver(ExplorationDirective(12, DirectiveKind.COMPONENT_TASK,
+            task=task, work_units=(unit,), claim=ClaimLease(10, (51,), 0, 37, 1)))
+        controller = self.drone.movement_controller
+        execution = controller._coordination_execution
+        # The authoritative anchor is a standoff point; sparse sampled
+        # frontiers need not include it. All replacement frontier pixels lie
+        # within the ordinary sibling-spacing exclusion around that anchor.
+        controller._last_raw_frontiers = frozenset()
+        self.assertTrue(controller._revalidate_component_target_after_share(execution))
+        self.assertIsNotNone(execution.dfs.current)
+        self.assertEqual(execution.dfs.current.node.work_unit_id, 51)
+        self.assertEqual(execution.work_unit_outcomes, [])
+        self.assertEqual(execution.phase, "transit")
+        self.assertFalse(self.control.reports)
+
+    def test_shared_revalidation_does_not_complete_work_when_replacement_route_is_deferred(self):
+        occupancy = np.ones((64, 64), np.int8)
+        occupancy[8:26, 8:25] = FREE
+        occupancy[8:26, 25:40] = UNKNOWN
+        confidence = np.where(occupancy == UNKNOWN, 0, 1).astype(np.float32)
+        self.drone.slam_map.merge_from(SlamSnapshot(occupancy, confidence))
+        unit = ComponentWorkUnit(51, 9, 0, WorkUnitKind.FOCUSED_ANCHOR,
+            frozenset({(24, 16)}), (24, 16), (90,), 1.0, state=WorkUnitState.CLAIMED)
+        task = ExplorationTask(10, 9, 0, (51,), None, 0, (24, 16), 1.0, TaskState.CLAIMED)
+        self._deliver(ExplorationDirective(12, DirectiveKind.COMPONENT_TASK,
+            task=task, work_units=(unit,), claim=ClaimLease(10, (51,), 0, 37, 1)))
+        controller = self.drone.movement_controller
+        execution = controller._coordination_execution
+        controller._last_raw_frontiers = frozenset()
+        original = execution.dfs.current.node
+        with patch.object(controller, "_compute_path", return_value=PathResult((), "resource_unavailable", 0, 8)):
+            self.assertFalse(controller._revalidate_component_target_after_share(execution))
+        self.assertIs(execution.dfs.current.node, original)
+        self.assertEqual(execution.work_unit_outcomes, [])
+        self.assertFalse(self.control.reports)
 
     def test_shared_slam_can_retire_stale_component_target_locally(self) -> None:
         unit = ComponentWorkUnit(

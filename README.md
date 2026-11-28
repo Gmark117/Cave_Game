@@ -439,6 +439,9 @@ Legacy `[ENDGAME_BATCH]` files remain readable; saves use the current name.
 The [cleanup audit](docs/CLEANUP_AUDIT.md) records the reviewed responsibilities,
 retained compatibility, verification, and separate behavior findings.
 
+The [navigation recovery record](docs/NAVIGATION_RECOVERY.md) documents the
+archived battery experiment and the independent fixes retained for its restart.
+
 ## Controls
 
 In menus:

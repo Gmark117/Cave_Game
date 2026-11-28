@@ -10,6 +10,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 from navigation import astar_pathfinder
+from navigation.weighted_route import WeightedRouteSearch
 
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ class PathfindingService:
         self.map_shape: Optional[Tuple[int, int]] = None
         self.pool: Optional[ProcessPoolExecutor] = None
         self.pool_sem: Optional[threading.Semaphore] = None
+        self._weighted_searches = {}
 
     @property
     def ready(self) -> bool:
@@ -151,8 +153,30 @@ class PathfindingService:
             goal,
         )
 
+    def compute_weighted_path_result(
+        self, roughness_map, confidence_map, start, goal, *,
+        traversability_map, rover_id, belief_key,
+        maximum_ms=20.0, maximum_iterations=4096,
+    ) -> astar_pathfinder.PathResult:
+        """Resume one rover search only while its local inputs still match."""
+        key = (belief_key, tuple(start), tuple(goal))
+        cached = self._weighted_searches.get(rover_id)
+        if cached is None or cached[0] != key:
+            cached = (key, WeightedRouteSearch(
+                traversability_map, roughness_map, confidence_map, start, goal))
+            self._weighted_searches[rover_id] = cached
+        if isinstance(cached[1], astar_pathfinder.PathResult):
+            return cached[1]
+        result = cached[1].advance(maximum_ms=maximum_ms,
+                                   maximum_iterations=maximum_iterations)
+        if result.status != astar_pathfinder.PATH_PARTIAL_LIMIT:
+            # A completed result needs no grid/open-set buffers retained.
+            self._weighted_searches[rover_id] = (key, result)
+        return result
+
     def shutdown(self) -> None:
         """Release worker and shared-memory resources if allocated."""
+        self._weighted_searches.clear()
         if self.pool is not None:
             try:
                 self.pool.shutdown(wait=True)
