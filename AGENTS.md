@@ -93,7 +93,9 @@ Changes to exploration, coordination or navigation must keep these boundaries
 - Documentation rules: every doc has a `Type`/`Status` header; start at
   `docs/README.md`. `docs/validation/` holds dated, immutable evidence records —
   do not rewrite measured numbers. Update `docs/ROADMAP.md` when an item
-  changes status. Keep relative links valid; there is no docs checker script.
+  changes status. `docs/BASELINE.md` is the last verified snapshot: edit it
+  only after re-running the listed checks, and always update its verified date
+  and commit. Keep relative links valid; there is no docs checker script.
 - Session handoffs are kept outside this repository (global agent rules); do
   not add handoff files here.
 

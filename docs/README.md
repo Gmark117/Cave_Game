@@ -15,6 +15,7 @@ header with its **type** and **status**:
 | Document | Type | Status | Last reviewed | What it answers |
 |---|---|---|---|---|
 | [README.md](../README.md) | reference | current | 2026-12-16 | What the project is, how to run it, current status |
+| [BASELINE.md](BASELINE.md) | reference (verified snapshot) | current | 2026-12-16 | What was last checked and measured: environment, suite result, shipped settings, asset hashes, what was not re-verified |
 | [ROADMAP.md](ROADMAP.md) | reference | current | 2026-12-16 | What is in progress, agreed, pending, planned, and the open code-level findings |
 | [TESTING.md](TESTING.md) | reference | current | 2026-12-16 | How to verify changes, test ownership, intentional gaps |
 

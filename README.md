@@ -63,6 +63,9 @@ and status labels.
   precedence, every field's default and shipped value, legacy keys.
 - [docs/TESTING.md](docs/TESTING.md) — test ownership, how to run checks, manual
   smoke checklist and intentional gaps.
+- [docs/BASELINE.md](docs/BASELINE.md) — the last verified snapshot: date,
+  environment, suite result, shipped settings, asset hashes, what was not
+  re-verified.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — in-progress, agreed, pending, planned
   work and open code-level findings.
 - [docs/decisions/BATTERY.md](docs/decisions/BATTERY.md) — agreed finite-energy
