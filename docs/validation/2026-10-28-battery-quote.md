@@ -1,8 +1,13 @@
 # Isolated return quotation validation, 2026-10-28
 
+Type: evidence · Status: historical record · Date: 2026-10-28 · Last reviewed: 2026-12-16
+
+Status note (2026-12-16): the recovered navigation/shared-target edits and this
+validation were committed in `adae24d` ("Implement weighted route search and
+validation tests", 2026-11-28); HEAD is no longer `80ac23b`.
+
 This step validates route quotations against deterministic controller execution.
 It adds no runtime batteries, energy gates, recovery lifecycle or area policy.
-HEAD remains `80ac23b`; the recovered navigation/shared-target edits are preserved.
 
 ## What was executed
 
@@ -79,7 +84,8 @@ Verification on this checkout: all **656 tests** pass (634 recovered + 22 new),
 compilation and whitespace checks pass. SHA-256 comparisons preserve all 14
 protected archive/map/local-INI files and all 16 recovered source/test files.
 The manifests and controller replay JSON are in the ignored directory
-`logs/battery_quote_validation_20261028/`. Changes remain uncommitted.
+`logs/battery_quote_validation_20261028/`. Status note (2026-12-16): committed
+in `adae24d`; the ignored `logs/` directory is not part of the checkout.
 
 ## Conditions and remaining limits
 
@@ -129,5 +135,6 @@ does not justify reducing the margin. It also does not validate live energy
 debits, charging, asynchronous route changes, mission completion, FPS or rover
 home-route expenditure. No full live mission was run.
 
-The separate [rover recovery proposal](ROVER_RECOVERY_PROPOSAL.md) makes the
-remaining budgeting choices concrete for review before runtime integration.
+The separate [rover recovery proposal](../decisions/ROVER_RECOVERY_PROPOSAL.md)
+makes the remaining budgeting choices concrete for review before runtime
+integration.

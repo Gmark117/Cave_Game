@@ -1,8 +1,13 @@
 # Battery rebuild: agreed rules and next validation
 
+Type: decision (agreed rules) · Status: in progress, see [ROADMAP](../ROADMAP.md)
+for implementation tracking · Last reviewed: 2026-12-16
+
 Agreed on 2026-10-28. This records the restart design; it does not implement
 finite batteries or authorize restoring the archived battery/area stack.
-See [the recovery record](NAVIGATION_RECOVERY.md) for the current code baseline.
+See [the recovery record](../validation/2026-10-28-navigation-recovery.md) for the
+recovery baseline and [CONFIGURATION](../CONFIGURATION.md) for the settings
+surface.
 
 ## Agreed first-version behavior
 
@@ -88,7 +93,7 @@ user run matched live missions once the implementation is ready.
 
 ### Isolated validation completed, 2026-10-28
 
-[Return quotation validation](BATTERY_QUOTE_VALIDATION.md) records 18 deterministic
+[Return quotation validation](../validation/2026-10-28-battery-quote.md) records 18 deterministic
 replays through the real drone movement/sensor controllers and 22 additional
 tests. Complete current-local routes are repriced in Wh; incomplete improvements
 retain valid incumbents. Execution agrees within floating-point roundoff when
@@ -105,33 +110,26 @@ area implementation was restored, and no full live mission was run.
 
 ## Current state and continuation
 
-- HEAD remains cleanup commit `80ac23b`; the recovered fixes are uncommitted.
+Status as of 2026-12-16:
+
+- The recovered navigation/shared-target fixes and the quotation validation
+  were committed in `adae24d` ("Implement weighted route search and validation
+  tests", 2026-11-28).
 - Recovery changed rover/drone movement, coordinator/control, navigation and
-  dependency callbacks, associated tests and README. New files are
-  `navigation/weighted_route.py`, `tests/test_weighted_route.py`,
-  `tests/test_batch_route_retries.py`, the recovery record and this specification.
-- The original baseline passed 612 tests; recovery passed 634, compilation,
-  whitespace, three historical analyzer runs and byte-identical checks of all
-  four map assets and both local INIs. No live mission was run after recovery.
-- The verified original archive is `logs/battery_restart_20261028/snapshot.zip`,
-  with a manifest, patches, session histories and recovery verification beside it.
-  Preserve that ignored directory, local INIs, maps and all recovered changes.
+  dependency callbacks, associated tests and README. New files included
+  `navigation/weighted_route.py`, `navigation/return_quote.py`,
+  `tests/test_weighted_route.py`, `tests/test_batch_route_retries.py`,
+  `tests/test_return_quote_validation.py`, `tools/validate_return_quotes.py`
+  and the dated validation records.
+- The original baseline passed 612 tests; recovery passed 634; quotation
+  validation brought the suite to 656 tests. No live mission was run after
+  these changes (recorded, not re-verified).
+- The archive referenced by the recovery record
+  (`logs/battery_restart_20261028/snapshot.zip`) is ignored and **not present
+  in this checkout**; nor is any local INI. Do not assume it is available.
 - Constraints: physical communication and local SLAM only; retain ownership,
   lineage, tokened claims/reports, docking and universal ACK. New home recovery
   must not invent accepted reports, silently release airborne work or promise
   undiscovered geometry. Live efficiency and FPS improvements remain unverified.
-
-Suggested opening prompt:
-
-> Work in Cave_Game. Read docs/BATTERY_REBUILD_SPEC.md and
-> docs/NAVIGATION_RECOVERY.md. The old battery/area stack is archived; independent
-> navigation/shared-target recovery passes 634 tests and remains uncommitted.
-> Validate complete highway-based return Wh projections against deterministic
-> route execution before adding runtime drain. Keep return cost + 4 Wh and the
-> 16 Wh launch floor; dynamic margin and task-based charging are deferred. The
-> rover must collect all drones and physical reports, then return to the start.
-> Propose its collection/home budget and recovery trigger before integration.
-> Outcomes belong in the bottom control-center message, with green success only
-> after successful exploration and home arrival. Preserve the archive, dirty
-> recovery, maps/INIs and physical/local-SLAM/ownership/report/docking/ACK rules.
-> No agent-run full mission.
+- Runtime finite energy is not implemented; the implementation status and open
+  items are tracked in [ROADMAP](../ROADMAP.md) (`BAT-*`).

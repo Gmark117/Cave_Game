@@ -1,9 +1,13 @@
 # Rover collection and home budget: proposal for approval
 
+Type: decision (proposal) · Status: **pending approval — not agreed settings,
+not implemented** · Proposed: 2026-10-28 · Last reviewed: 2026-12-16
+
 Proposed 2026-10-28; **not agreed or implemented**. The
-[rebuild spec](BATTERY_REBUILD_SPEC.md) remains the source of agreed policy.
-[Drone quotation evidence](BATTERY_QUOTE_VALIDATION.md) is isolated controller
-validation; rover quotes and this recovery lifecycle still need their own tests.
+[rebuild spec](BATTERY.md) remains the source of agreed policy.
+[Drone quotation evidence](../validation/2026-10-28-battery-quote.md) is isolated
+controller validation; rover quotes and this recovery lifecycle still need
+their own tests. Decision tracking: `BAT-4` in [ROADMAP](../ROADMAP.md).
 
 ## Collection commitment
 

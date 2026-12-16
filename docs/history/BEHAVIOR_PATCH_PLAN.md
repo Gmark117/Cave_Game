@@ -1,14 +1,19 @@
 # Behavior patches and historical rollout plan: contact, routing, scanning, and focused frontier batching
 
-Current status (2026-10-09): Patches A/A2, Highway, Incidental Scan, and
+Type: history · Status: historical design and rollout plan (not authoritative
+for current behavior) · Recorded status: 2026-10-09 · Last reviewed: 2026-12-16
+
+Recorded status (2026-10-09): Patches A/A2, Highway, Incidental Scan, and
 Focused Frontier Batching are implemented and live-tested. The shipped
 `GameConfig/simulation.default.ini` sets all three optional feature modes to
-`active`; their dataclass constructors still fall back to `off`. The latest
-all-active trace, `mission_trace_20261009_125123_464282.jsonl`, completed
-exploration at 345.71 s with 97.62% floor coverage, all 48 claims reported,
-all 55 docks released, and shutdown at 364.89 s. No batch claims or leases
-remained open. See [highway validation](HIGHWAY_BACKBONE_VALIDATION.md) and
-the [cleanup audit](CLEANUP_AUDIT.md) for current evidence and verification.
+`active`; their dataclass constructors still fall back to `off`. The
+all-active trace of that date, `mission_trace_20261009_125123_464282.jsonl`,
+completed exploration at 345.71 s with 97.62% floor coverage, all 48 claims
+reported, all 55 docks released, and shutdown at 364.89 s. No batch claims or
+leases remained open. See
+[highway validation](../validation/2026-10-08-highway-backbone.md) and the
+[cleanup audit](../validation/2026-10-09-cleanup-audit.md) for evidence at that
+time.
 
 This document retains the original design and staged experiment protocols as
 historical rationale. Those rollout instructions do not override the current

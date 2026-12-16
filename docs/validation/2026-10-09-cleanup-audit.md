@@ -1,12 +1,18 @@
 # Behavior-preserving cleanup audit — 2026-10-09
 
+Type: evidence · Status: historical record · Date: 2026-10-09 · Last reviewed: 2026-12-16
+
+Status note: the cleanup described here was committed in `80ac23b`
+("Clean-up", 2026-10-09). The repo has since moved on; see
+[ROADMAP](../ROADMAP.md) for current open items.
+
 ## Baseline and scope
 
 The audit started from clean commit
 `05a2d8a1d2c6161196beed4c29f40b7e47453bdf` (Highway system optimization).
 The baseline suite passed 608 tests. No on-disk `AGENTS.md` was found in the
 project or its ancestors; the supplied thread-handoff and token-efficiency
-instructions applied. Cleanup changes are left for review and commit.
+instructions applied. Cleanup changes were left for review and commit.
 
 The inventory covered all 150 tracked Python files: 90 production/package/tool
 modules, 59 test modules, and the tests package initializer. Review combined
@@ -128,47 +134,3 @@ its next budget check. Main movement/coordinator modules remain substantial;
 their distributed state machines were retained instead of rewriting ownership
 or introducing forwarding layers. A visual/live smoke run can be performed by
 the user before committing, following `TESTING.md`.
-
-## Ready-to-paste battery handoff
-
-Objective: design the battery implementation after reviewing the completed
-behavior-preserving cleanup. Battery drain/charging was outside cleanup scope.
-Workspace: `C:\Users\gianm\Documents\VisualStudioCodeProjects\PYTHON\Progetto_Distributed_Systems\Cave_Game`,
-Windows/PowerShell. Cleanup started clean at `05a2d8a`; it was left uncommitted
-for review. Inspect current HEAD/status and applicable AGENTS instructions.
-
-Completed work: simplified dataclass-backed INI persistence, moved local
-coverage accounting into `agents/exploration_policy.py`, extracted
-`tools/trace_metrics.py`, consolidated pathfinding pool submission, removed
-the inactive wall-noise experiment, obsolete UI icon code, and unused state,
-arguments, imports, and wrappers. Updated corresponding tests and README/docs.
-The change groups and exact verification evidence are recorded above.
-
-Constraints: preserve physical communication, local-SLAM authority, component
-and DFS ownership, tokened claims/reports, lineage, docking, report encounters,
-quiescence, universal ACK, scan completion and route-suffix rules, routing
-tie-breaks/limits/fallbacks, and focused-only batch activation. Shipped HIGHWAY,
-INCIDENTAL_SCAN, and FOCUSED_FRONTIER_BATCH are active; constructors remain off.
-Keep legacy ENDGAME_BATCH and historical telemetry compatibility. Preserve all
-four generated map assets and unrelated worktree changes.
-
-Verification: 612 tests, 721 config comparisons, 1,000 coverage transitions,
-2,000 heading comparisons, exact summary replay of latest/historical traces,
-and real synthetic background-worker publication/correction smoke checks.
-No post-cleanup full live mission was run. Separate unresolved D1: combined
-SLAM display conflicts at equal confidence depend on agent order; do not mix
-that fix with battery work. Native highway calls can overrun attempt budgets.
-
-Next steps: (1) inspect/review the cleanup diff and its current commit state;
-(2) run the full suite if the baseline changed; (3) review `mission/energy.py`,
-executor checkpoints/suspensions in `agents/drone_movement.py`, coordinator
-acceptance in `mission/exploration_coordination.py`, and `DroneRuntimeState`;
-(4) ask the user to select movement/rotation/scan/idle drain, reserve, charging,
-and docking rules before implementing finite energy; (5) add focused behavior
-tests and let the user run live simulations for trace validation.
-
-Suggested opening prompt: “Review the cleanup baseline and
-`docs/CLEANUP_AUDIT.md`, then help design battery behavior using the existing
-energy and suspension contracts. Preserve distributed ownership and physical
-communication. Agree on finite-energy rules before implementation, and keep
-the separate combined-display defect out of scope.”

@@ -1,5 +1,7 @@
 # Corridor backbone: frozen-map comparison
 
+Type: evidence · Status: historical record · Date: 2026-10-08 · Last reviewed: 2026-12-16
+
 The 2026-10-08 change replaces tile-shaped routing with a medial-axis corridor
 backbone, pruned terminal spurs, optional capillaries, and validated route
 straightening. The shipped settings now enable Highway, Incidental Scan, and
@@ -181,7 +183,7 @@ Seven eligible returns used highway-derived routes; observed shortcuts match
 intentional route straightening. The user reported a smooth run. This is
 concurrent live evidence, not causal proof of a performance gain.
 
-The subsequent [behavior-preserving cleanup](CLEANUP_AUDIT.md) retains these
+The subsequent [behavior-preserving cleanup](2026-10-09-cleanup-audit.md) retains these
 contracts. Its analyzer produces exactly the same summary as commit `05a2d8a`
 for this trace and the historical all-active seed-5 trace. Cleanup verification
 includes the complete automated suite and a real background-worker smoke check

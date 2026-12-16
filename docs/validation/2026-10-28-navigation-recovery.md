@@ -1,18 +1,24 @@
 # Navigation recovery before the battery restart
 
+Type: evidence · Status: historical record · Date: 2026-10-28 · Last reviewed: 2026-12-16
+
+Status note (2026-12-16): these recovered corrections were committed in
+`adae24d` ("Implement weighted route search and validation tests", 2026-11-28).
+
 Completed 2026-10-28 against cleanup commit
 `80ac23b4f0898e9dc3898f5b7dda97886008f1cc`.
 
 The previous battery experiment was archived, its 38 modified tracked files
 restored, and its 32 untracked files removed. The original 612-test suite passed
-before the independent corrections below were recovered. Changes remain
-uncommitted for review. Finite-energy runtime code and area policy are absent;
-the original unlimited-energy policy and future energy contracts remain.
+before the independent corrections below were recovered. Finite-energy runtime
+code and area policy are absent; the original unlimited-energy policy and
+future energy contracts remain.
 
 ## Archive and prior stopping point
 
-[The archive guide](../logs/battery_restart_20261028/README.md) describes
-`snapshot.zip`, `manifest.json`, the binary tracked diff and the original status.
+The archive guide (`logs/battery_restart_20261028/README.md`; ignored and not
+present in this checkout) describes `snapshot.zip`, `manifest.json`, the binary
+tracked diff and the original status.
 The ZIP contains 525 files: the complete workspace including ignored logs,
 fixtures, saved implementation snapshots, all map assets and local INIs, plus
 relevant October 8-14 session histories. Git metadata and bytecode caches are
@@ -74,7 +80,7 @@ were left in the archive. Shipped HIGHWAY, INCIDENTAL_SCAN and
 FOCUSED_FRONTIER_BATCH settings remain those of the cleanup baseline. Existing
 local INIs are untouched; their former ENERGY section has no runtime consumer.
 
-The [battery rebuild specification](BATTERY_REBUILD_SPEC.md) records the agreed
+The [battery rebuild specification](../decisions/BATTERY.md) records the agreed
 rules, the new rover return-to-start requirement and the next isolated return-
 quotation validation. Accounting and physical integration follow that evidence;
 area and charging-policy changes remain separate.

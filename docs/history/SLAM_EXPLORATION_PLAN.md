@@ -1,13 +1,17 @@
 # SLAM Exploration Plan
 
+Type: history · Status: historical design proposal · Last reviewed: 2026-12-16
+
 This is the historical design proposal, not a description of the current
 runtime. `PerfectPoseLocalizer`, `PoseEstimate`, local SLAM, and the energy
 contracts are implemented. `RandomDirectionPolicy` owns seeded heading choice;
 `CoverageMemory` owns traversal pressure. Directive execution and component DFS
 remain in their current owners; the proposed `ExplorationContext` and full
 policy interface were not adopted. Landmark detection/correction and finite
-battery drain/charging remain future behavior work. See [CODEFLOW](CODEFLOW.md)
-and the [cleanup audit](CLEANUP_AUDIT.md) for the implemented boundaries.
+battery drain/charging remain future behavior work. See
+[ARCHITECTURE](../ARCHITECTURE.md) and the
+[cleanup audit](../validation/2026-10-09-cleanup-audit.md) for the implemented
+boundaries.
 
 ## Summary
 

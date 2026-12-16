@@ -1,5 +1,14 @@
 # Testing Strategy
 
+Type: reference · Status: current · Last reviewed: 2026-12-16
+
+Last verified baseline: 656 tests in 62 files pass on Python 3.12.10
+(`python -m unittest discover -s tests -q`). The earlier staged
+`observe`/`active` roll-out protocol moved to
+[history/ROLLOUT_VALIDATION_PROTOCOL.md](history/ROLLOUT_VALIDATION_PROTOCOL.md);
+the shipped simulation INI enables HIGHWAY, INCIDENTAL_SCAN and
+FOCUSED_FRONTIER_BATCH as `active`.
+
 The project uses Python's built-in `unittest` framework. The suite is designed
 to support refactoring by protecting behavior at module boundaries without
 requiring a graphical desktop, full cave generation, or a complete mission run
@@ -27,38 +36,6 @@ python -m unittest tests.test_mission_lifecycle -v
 python -m unittest tests.test_terrain_fusion tests.test_terrain_sharing tests.test_rover_targets tests.test_debug_info tests.test_drone_movement tests.test_drone_sensor tests.test_slam_view tests.test_mission_renderer -v
 python -m unittest tests.test_menu tests.test_menu_controller tests.test_menu_settings_repository tests.test_menu_audio_service tests.test_menu_renderer -v
 ```
-
-### Highway and Focused Frontier Batching rollout validation
-
-Keep the committed `[HIGHWAY] mode = off` and `[FOCUSED_FRONTIER_BATCH] mode = off`.
-For live validation, first compare matched `HIGHWAY=observe` and `active`
-missions with both Focused Frontier Batching and `[INCIDENTAL_SCAN]` off. Then
-keep `HIGHWAY=active` and compare `FOCUSED_FRONTIER_BATCH=observe` with
-`active`, still with Patch C off. Start with seeds 0 and 5, preserve each JSONL
-trace, and analyze it with:
-
-```powershell
-python .\tools\analyze_runtime_trace.py <trace.jsonl>
-```
-
-For the highway stage compare build status/time, retained snapshots, physical
-publications, eligible/selected routes, fallback reasons, query time,
-circuity/distance, A* request count/time, check-in processing maxima, and report
-delivery. For Focused Frontier Batching also compare planning pass time/status,
-route queries and cache hits, opportunities and rejection reasons, seed count
-before attachments, batch size, estimated separate/combined/avoided distance,
-member and return distance, service time, provisional gain, bounds, stale or
-failed members, rejected reports, replays, open leases, accepted reports,
-quiescence, coverage, and universal rendezvous acknowledgements. A
-`planning_budget` result must produce only ordinary singular assignments and
-no new batch claim or lease.
-`maximum_planning_ms` is measured as wall-clock time across graph queries,
-cache hits, candidate ordering, and lease-preview rasterization.
-Only after the isolated stage passes should
-`FOCUSED_FRONTIER_BATCH=active` be paired with `INCIDENTAL_SCAN=active`, keeping
-the highway setting identical. Full missions remain manual evidence runs
-because they generate map assets and have asynchronous timing; automated tests
-must not overwrite `Assets/Map/`.
 
 ## Where Tests Belong
 
